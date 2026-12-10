@@ -1,0 +1,56 @@
+name: Build & Beta Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Restore NuGet packages
+        run: nuget restore source/BatchToApp.sln
+
+      - name: Build Release
+        shell: pwsh
+        run: |
+          $outDir = ($env:GITHUB_WORKSPACE -replace '\\', '/') + "/dist/"
+          msbuild source/BatchToApp.sln /p:Configuration=Release "/p:OutDir=$outDir"
+
+      - name: Package Release as ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:GITHUB_WORKSPACE\dist\*" -DestinationPath "$env:GITHUB_WORKSPACE\BatchToApp-Beta.zip" -Force
+
+      - name: Update Beta tag
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f Beta
+          git push -f origin Beta
+
+      - name: Upload ZIP to Beta Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: Beta
+          name: Beta Release
+          prerelease: true
+          files: BatchToApp-Beta.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
